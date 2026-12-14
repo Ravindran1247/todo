@@ -90,6 +90,25 @@ summary{cursor:pointer;font-weight:600}
 .fileb input{display:none}
 #bbox{width:100%;min-height:90px;border-radius:10px;border:1px solid var(--line);background:var(--bg);padding:10px;font:inherit;font-size:13px;resize:vertical}
 .bgo{margin-top:8px;height:40px;padding:0 14px;border-radius:10px;border:0;background:var(--accent);color:var(--accent-ink);font-weight:700}
+[hidden]{display:none!important}
+.tabs{display:flex;gap:6px;margin-bottom:14px;background:var(--surface);border:1px solid var(--line);border-radius:12px;padding:4px}
+.tab{flex:1;height:40px;border:0;border-radius:9px;background:transparent;font-weight:600;font-size:14px}
+.tab[aria-pressed=true]{background:var(--accent);color:var(--accent-ink)}
+.badge{display:inline-block;min-width:20px;padding:0 6px;margin-left:4px;border-radius:99px;background:var(--line);font-size:12px;line-height:20px}
+.tab[aria-pressed=true] .badge{background:rgba(255,255,255,.28)}
+.star{flex:none;width:34px;height:34px;border:0;background:transparent;font-size:22px;line-height:1;color:var(--muted)}
+.star[aria-pressed=true]{color:var(--med)}
+.task.imp .txt{font-weight:700}
+.task.late .meta{color:var(--high);font-weight:600}
+.ghead{display:flex;justify-content:space-between;align-items:baseline;font-weight:800;margin:16px 2px 8px}
+.ghead span{font-weight:400;font-size:13px;color:var(--muted)}
+.sumline{margin:0 0 4px;color:var(--muted);font-size:14px;min-height:1px}
+.stats{display:flex;gap:10px;margin-bottom:4px}
+.stats div{flex:1;background:var(--surface);border:1px solid var(--line);border-radius:14px;padding:12px 16px}
+.stats b{display:block;font-size:30px;line-height:1.1;letter-spacing:-.02em}
+.stats span{font-size:13px;color:var(--muted)}
+.impl{grid-column:1/-1;display:flex;align-items:center;gap:8px;font-size:14px}
+.impl input{width:18px;height:18px;accent-color:var(--accent)}
 .toast{position:fixed;left:50%;bottom:calc(20px + env(safe-area-inset-bottom,0px));transform:translateX(-50%);background:var(--ink);color:var(--bg);padding:10px 16px;border-radius:99px;font-size:14px;opacity:0;pointer-events:none;transition:opacity .2s}
 .toast.show{opacity:1}
 @media (prefers-reduced-motion:reduce){.fill,.toast{transition:none}}
@@ -109,8 +128,15 @@ summary{cursor:pointer;font-weight:600}
     </div>
   </div>
 
+  <div class="tabs" role="group" aria-label="Views">
+    <button class="tab" data-v="day" aria-pressed="true">Today’s list</button>
+    <button class="tab" data-v="imp" aria-pressed="false">★ Important<span class="badge" id="bimp">0</span></button>
+    <button class="tab" data-v="done" aria-pressed="false">Done log</button>
+  </div>
+
   <p class="sync" id="sync" role="status"></p>
 
+  <div id="dayctl">
   <div class="progress">
     <div class="prow"><span class="pbig" id="pbig">0%</span><span class="pnote" id="pnote"></span></div>
     <div class="bar"><div class="fill" id="fill"></div></div>
@@ -126,6 +152,7 @@ summary{cursor:pointer;font-weight:600}
       </select>
       <input type="time" id="newtime" aria-label="Time (optional)">
     </div>
+    <label class="impl"><input type="checkbox" id="newimp"> Mark as important</label>
     <button class="go" id="addbtn">Add task</button>
   </div>
 
@@ -133,12 +160,15 @@ summary{cursor:pointer;font-weight:600}
     <button class="chip" data-f="all" aria-pressed="true">All</button>
     <button class="chip" data-f="open" aria-pressed="false">Open</button>
     <button class="chip" data-f="done" aria-pressed="false">Done</button>
+    <button class="chip" data-f="imp" aria-pressed="false">★ Important</button>
     <span class="sp"></span>
     <button class="link" id="carry">Bring forward from yesterday</button>
     <button class="link" id="clear">Clear done</button>
   </div>
 
+  </div>
   <ul id="list"></ul>
+  <div id="panel" hidden></div>
 
   <details>
     <summary>Daily routine</summary>
@@ -207,7 +237,33 @@ summary{cursor:pointer;font-weight:600}
   }
   function touch(d){state.days[d].fresh=false;save();}
 
-  function render(){
+  var view="day";
+  function dateLabel(d){
+    var t=iso(new Date());
+    if(d===t)return"Today";
+    if(d===shift(t,-1))return"Yesterday";
+    if(d===shift(t,1))return"Tomorrow";
+    return parse(d).toLocaleDateString(undefined,{weekday:"short",day:"numeric",month:"short"});
+  }
+  function clock(s){try{return new Date(s).toLocaleTimeString([],{hour:"numeric",minute:"2-digit"});}catch(e){return"";}}
+  function taskLi(t,d,mode){
+    var meta=[{high:"High",med:"Medium",low:"Low"}[t.pri]];
+    if(t.time)meta.unshift(fmtTime(t.time));
+    if(t.routine)meta.push("Daily routine");
+    if(mode==="imp"){meta.unshift(dateLabel(d)+(d<iso(new Date())?" (overdue)":""));}
+    if(mode==="done"&&t.doneAt){meta.unshift("Done "+clock(t.doneAt));}
+    return '<li class="task '+t.pri+(t.done?" done":"")+(t.imp?" imp":"")+(mode==="imp"&&d<iso(new Date())?" late":"")+'" data-id="'+esc(t.id)+'" data-d="'+d+'">'+
+      '<input type="checkbox" class="chk" aria-label="Mark done"'+(t.done?" checked":"")+'>'+
+      '<span class="body"><span class="txt">'+esc(t.t)+'</span><span class="meta">'+meta.join(", ")+'</span></span>'+
+      '<button class="star" aria-label="Toggle important" aria-pressed="'+(t.imp?"true":"false")+'">'+(t.imp?"\u2605":"\u2606")+'</button>'+
+      '<button class="x" aria-label="Delete task">&times;</button></li>';
+  }
+  function openImportant(){
+    var out=[];
+    Object.keys(state.days).sort().forEach(function(d){state.days[d].tasks.forEach(function(t){if(t.imp&&!t.done)out.push({d:d,t:t});});});
+    return out;
+  }
+  function renderDay(){
     var d=parse(cur),todayIso=iso(new Date());
     $("dow").textContent=d.toLocaleDateString(undefined,{weekday:"long"})+(cur===todayIso?" (today)":"");
     $("dateh").textContent=d.toLocaleDateString(undefined,{day:"numeric",month:"long",year:"numeric"});
@@ -217,51 +273,87 @@ summary{cursor:pointer;font-weight:600}
     $("pbig").textContent=pct+"%";
     $("fill").style.width=pct+"%";
     $("pnote").textContent=all.length?(done+" of "+all.length+" done"):"No tasks yet";
-    var shown=all.filter(function(t){return filter==="all"||(filter==="done"?t.done:!t.done);});
+    var shown=all.filter(function(t){return filter==="all"||(filter==="done"?t.done:filter==="imp"?t.imp:!t.done);});
     shown.sort(function(a,b){
       if(a.done!==b.done)return a.done?1:-1;
+      if(!!a.imp!==!!b.imp)return a.imp?-1:1;
       if(a.time&&b.time&&a.time!==b.time)return a.time<b.time?-1:1;
       if(!!a.time!==!!b.time)return a.time?-1:1;
       return order[a.pri]-order[b.pri];
     });
-    var ul=$("list");
-    if(!shown.length){
-      ul.innerHTML='<li class="empty">'+(all.length?"Nothing in this view.":"A clear day. Add your first task above.")+"</li>";
-    }else{
-      ul.innerHTML=shown.map(function(t){
-        var meta=[{high:"High",med:"Medium",low:"Low"}[t.pri]];
-        if(t.time)meta.unshift(fmtTime(t.time));
-        if(t.routine)meta.push("Daily routine");
-        return '<li class="task '+t.pri+(t.done?" done":"")+'" data-id="'+esc(t.id)+'">'+
-          '<input type="checkbox" class="chk" aria-label="Mark done"'+(t.done?" checked":"")+'>'+
-          '<span class="body"><span class="txt">'+esc(t.t)+'</span><span class="meta">'+meta.join(", ")+'</span></span>'+
-          '<button class="x" aria-label="Delete task">&times;</button></li>';
-      }).join("");
-    }
+    $("list").innerHTML=shown.length?shown.map(function(t){return taskLi(t,cur,"day");}).join(""):
+      '<li class="empty">'+(all.length?"Nothing in this view.":"A clear day. Add your first task above.")+"</li>";
+    document.querySelectorAll(".chip").forEach(function(c){c.setAttribute("aria-pressed",c.dataset.f===filter);});
+  }
+  function groups(items,mode){
+    var html="",last=null;
+    items.forEach(function(x){
+      if(x.d!==last){last=x.d;html+='<li class="ghead">'+esc(dateLabel(x.d))+'<span>'+parse(x.d).toLocaleDateString(undefined,{day:"numeric",month:"short",year:"numeric"})+'</span></li>';}
+      html+=taskLi(x.t,x.d,mode);
+    });
+    return html;
+  }
+  function renderImp(){
+    $("dow").textContent="Across all days";$("dateh").textContent="Important";
+    var items=openImportant();
+    var late=items.filter(function(x){return x.d<iso(new Date());}).length;
+    $("panel").innerHTML='<p class="sumline">'+(items.length?(items.length+" open"+(late?", "+late+" overdue":"")):"")+'</p><ul>'+
+      (items.length?groups(items,"imp"):'<li class="empty">No important tasks open. Tap the star on any task to pin it here.</li>')+'</ul>';
+  }
+  function renderDoneLog(){
+    $("dow").textContent="What you completed";$("dateh").textContent="Done log";
+    var today=iso(new Date()),weekStart=shift(today,-6),nToday=0,nWeek=0,items=[];
+    Object.keys(state.days).sort().reverse().forEach(function(d){
+      var ds=state.days[d].tasks.filter(function(t){return t.done;});
+      ds.sort(function(a,b){return (a.doneAt||"")<(b.doneAt||"")?-1:1;});
+      if(d===today)nToday+=ds.length;
+      if(d>=weekStart&&d<=today)nWeek+=ds.length;
+      ds.forEach(function(t){items.push({d:d,t:t});});
+    });
+    items=items.slice(0,300);
+    $("panel").innerHTML='<div class="stats"><div><b>'+nToday+'</b><span>done today</span></div><div><b>'+nWeek+'</b><span>last 7 days</span></div></div><ul>'+
+      (items.length?groups(items,"done"):'<li class="empty">Nothing completed yet. Tick a task and it will appear here.</li>')+'</ul>';
+  }
+  function render(){
+    $("bimp").textContent=openImportant().length;
+    document.querySelectorAll(".tab").forEach(function(b){b.setAttribute("aria-pressed",b.dataset.v===view);});
+    $("dayctl").hidden=$("list").hidden=(view!=="day");
+    $("panel").hidden=(view==="day");
+    if(view==="day")renderDay();else if(view==="imp")renderImp();else renderDoneLog();
     $("rlist").innerHTML=state.routine.map(function(r){
       return '<div class="ritem" data-rid="'+esc(r.id)+'"><span>'+esc(r.t)+'</span><button class="x" aria-label="Remove routine task">&times;</button></div>';
     }).join("");
-    document.querySelectorAll(".chip").forEach(function(c){c.setAttribute("aria-pressed",c.dataset.f===filter);});
   }
+  document.querySelectorAll(".tab").forEach(function(b){b.onclick=function(){view=b.dataset.v;render();};});
 
   function addTask(){
     var inp=$("newt"),v=inp.value.trim();
     if(!v){toast("Type a task first");inp.focus();return;}
-    day(cur).tasks.push({id:uid(),t:v,done:false,pri:$("newp").value,time:$("newtime").value||""});
-    inp.value="";$("newtime").value="";touch(cur);render();inp.focus();
+    day(cur).tasks.push({id:uid(),t:v,done:false,pri:$("newp").value,time:$("newtime").value||"",imp:$("newimp").checked||undefined});
+    inp.value="";$("newtime").value="";$("newimp").checked=false;touch(cur);render();inp.focus();
   }
   $("addbtn").onclick=addTask;
   $("newt").addEventListener("keydown",function(e){if(e.key==="Enter")addTask();});
 
-  $("list").addEventListener("click",function(e){
-    var li=e.target.closest(".task");if(!li||!e.target.classList.contains("x"))return;
-    var dd=day(cur);dd.tasks=dd.tasks.filter(function(t){return t.id!==li.dataset.id;});touch(cur);render();
-  });
-  $("list").addEventListener("change",function(e){
+  function find(li){
+    var dd=state.days[li.dataset.d];if(!dd)return null;
+    for(var i=0;i<dd.tasks.length;i++)if(dd.tasks[i].id===li.dataset.id)return{dd:dd,t:dd.tasks[i]};
+    return null;
+  }
+  function onClick(e){
     var li=e.target.closest(".task");if(!li)return;
-    day(cur).tasks.forEach(function(t){if(t.id===li.dataset.id)t.done=e.target.checked;});
-    touch(cur);render();
-  });
+    var f=find(li);if(!f)return;
+    if(e.target.classList.contains("x")){f.dd.tasks=f.dd.tasks.filter(function(t){return t!==f.t;});touch(li.dataset.d);render();}
+    else if(e.target.classList.contains("star")){if(f.t.imp)delete f.t.imp;else f.t.imp=true;touch(li.dataset.d);render();}
+  }
+  function onChange(e){
+    var li=e.target.closest(".task");if(!li||!e.target.classList.contains("chk"))return;
+    var f=find(li);if(!f)return;
+    f.t.done=e.target.checked;
+    if(f.t.done)f.t.doneAt=new Date().toISOString();else delete f.t.doneAt;
+    touch(li.dataset.d);render();
+  }
+  ["list","panel"].forEach(function(id){$(id).addEventListener("click",onClick);$(id).addEventListener("change",onChange);});
 
   document.querySelectorAll(".chip").forEach(function(c){c.onclick=function(){filter=c.dataset.f;render();};});
   $("prev").onclick=function(){cur=shift(cur,-1);render();};
@@ -272,7 +364,7 @@ summary{cursor:pointer;font-weight:600}
     var prevDay=state.days[shift(cur,-1)];
     var prev=prevDay?prevDay.tasks.filter(function(t){return !t.done&&!t.routine;}):[];
     var dd=day(cur),have=dd.tasks.map(function(t){return t.t;}),n=0;
-    prev.forEach(function(t){if(have.indexOf(t.t)<0){dd.tasks.push({id:uid(),t:t.t,done:false,pri:t.pri,time:t.time||""});n++;}});
+    prev.forEach(function(t){if(have.indexOf(t.t)<0){dd.tasks.push({id:uid(),t:t.t,done:false,pri:t.pri,time:t.time||"",imp:t.imp||undefined});n++;}});
     if(n)touch(cur);
     render();toast(n?(n+" task"+(n>1?"s":"")+" brought forward"):"Nothing to bring forward");
   };
@@ -325,7 +417,7 @@ summary{cursor:pointer;font-weight:600}
     Object.keys(p.days).forEach(function(d){
       if(!/^\d{4}-\d{2}-\d{2}$/.test(d)||!p.days[d]||!Array.isArray(p.days[d].tasks))return;
       state.days[d]={tasks:p.days[d].tasks.filter(function(t){return t&&typeof t.t==="string";}).map(function(t){
-        return{id:String(t.id||uid()),t:t.t,done:!!t.done,pri:order[t.pri]!==undefined?t.pri:"med",time:typeof t.time==="string"?t.time:"",routine:t.routine?true:undefined};
+        return{id:String(t.id||uid()),t:t.t,done:!!t.done,pri:order[t.pri]!==undefined?t.pri:"med",time:typeof t.time==="string"?t.time:"",routine:t.routine?true:undefined,imp:t.imp?true:undefined,doneAt:typeof t.doneAt==="string"?t.doneAt:undefined};
       })};
       n++;
     });
